@@ -149,8 +149,21 @@ class Session(requests.Session):
     check which kicks in after a burst of requests."""
 
     def request(self, method, url, *args, **kwargs):
+        retryable = method.upper() in {"GET", "HEAD", "OPTIONS"}
         for _ in range(3):
-            resp = super().request(method, url, *args, **kwargs)
+            for attempt in range(3):
+                try:
+                    resp = super().request(method, url, *args, **kwargs)
+                    break
+                except (requests.ConnectionError, requests.Timeout):
+                    if not retryable or attempt == 2:
+                        raise
+                    delay = 2**attempt
+                    debug(
+                        f"{method} {url} failed; retrying in {delay}s "
+                        f"(attempt {attempt + 2}/3)"
+                    )
+                    time.sleep(delay)
             if resp.status_code != 503:
                 break
             nonce_args = _myra_nonce_re.search(resp.text)
